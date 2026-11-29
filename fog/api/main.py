@@ -8,6 +8,7 @@ from fog.settings import FOG_ID, FOG_ZONE
 from fog.api.stations import router as stations_router
 from fog.api.cooperation import router as cooperation_router
 from fog.api.reservations import router as reservations_router
+from fog.api.user_charging import router as user_charging_router
 from fog.api.piles import router as piles_router
 from fog.api.simulator import router as simulator_router
 from fog.api.round import router as round_router
@@ -31,6 +32,7 @@ app = FastAPI(
 app.include_router(stations_router)
 app.include_router(cooperation_router)
 app.include_router(reservations_router)
+app.include_router(user_charging_router)
 app.include_router(piles_router)
 app.include_router(forecast_router)
 app.include_router(simulator_router)

@@ -8,6 +8,8 @@ class HelpRequest(BaseModel):
     origin_fog: str = Field(min_length=1)
     required_piles: int = Field(gt=0)
     required_power_kw: float = Field(gt=0)
+    connector_type: Literal["ALL", "AC", "DC"] = "ALL"
+    min_power_kw: float = Field(default=0, ge=0)
 
 
 class HelpResponse(BaseModel):
@@ -26,6 +28,8 @@ class HoldRequest(BaseModel):
     origin_fog: str = Field(min_length=1)
     required_piles: int = Field(gt=0)
     required_power_kw: float = Field(gt=0)
+    connector_type: Literal["ALL", "AC", "DC"] = "ALL"
+    min_power_kw: float = Field(default=0, ge=0)
     ttl_seconds: int = Field(default=120, ge=1, le=600)
 
 

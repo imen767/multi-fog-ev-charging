@@ -135,6 +135,8 @@ def create_hold(request):
             FROM piles p
             WHERE p.status = 'AVAILABLE'
               AND p.is_reservable = 1
+              AND (? = 'ALL' OR p.pile_type = ?)
+              AND p.power_kw >= ?
               AND NOT EXISTS (
                   SELECT 1
                   FROM reservations r
@@ -148,7 +150,8 @@ def create_hold(request):
                     )
               )
             ORDER BY p.power_kw DESC, p.pile_id
-        """, (now_text,)).fetchall()
+        """, (getattr(request, "connector_type", "ALL"), getattr(request, "connector_type", "ALL"),
+              getattr(request, "min_power_kw", 0), now_text)).fetchall()
 
         selected = []
         total_power = 0.0

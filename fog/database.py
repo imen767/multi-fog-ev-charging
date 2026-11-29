@@ -137,6 +137,23 @@ def init_db():
             connection.execute("ALTER TABLE reservations_v7 RENAME TO reservations")
             connection.execute("PRAGMA foreign_keys = ON")
 
+        # Step 51: user-request correlation and audit log. No cloud or proxy decision here.
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS user_charging_requests (
+                request_id TEXT PRIMARY KEY,
+                vehicle_id TEXT NOT NULL,
+                connector_type TEXT NOT NULL,
+                required_power_kw REAL NOT NULL,
+                status TEXT NOT NULL,
+                destination_fog TEXT,
+                hold_id TEXT,
+                pile_ids_json TEXT NOT NULL DEFAULT '[]',
+                trace_json TEXT NOT NULL DEFAULT '[]',
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+
         # Step 35: durable per-vehicle simulation deadlines, stored by the owning Fog.
         # Existing ACTIVE sessions are deliberately not migrated: their historical
         # duration is unknown. Only new simulated arrivals get a due_tick.

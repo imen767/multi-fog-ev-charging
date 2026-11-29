@@ -24,6 +24,8 @@ def evaluate_help_request(request):
         piles = [
             pile for pile in get_all_piles()
             if pile["currently_reservable"]
+            and (getattr(request, "connector_type", "ALL") == "ALL" or pile["pile_type"] == request.connector_type)
+            and pile["power_kw"] >= getattr(request, "min_power_kw", 0)
         ]
 
         # Select the most powerful piles to check the request.
