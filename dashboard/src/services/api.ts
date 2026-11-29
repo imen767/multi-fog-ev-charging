@@ -24,7 +24,7 @@ const FOG_CONFIG: Record<FogId, { port: number; proxyPrefix: string; totalPilesF
   'fog-c': { port: 8003, proxyPrefix: '/fog-c', totalPilesFallback: 8652 },
 };
 
-export type ChargingStatus = 'PENDING' | 'CONFIRMED' | 'UNAVAILABLE' | 'UNKNOWN' | 'CANCELLED';
+export type ChargingStatus = 'PENDING' | 'CONFIRMED' | 'UNAVAILABLE' | 'NETWORK_UNAVAILABLE' | 'UNKNOWN' | 'CANCELLED';
 export interface ChargingEvent {
   stage: string;
   from_fog?: string | null;
@@ -171,7 +171,7 @@ export class FogDataService {
    * Prévision du run courant : Cloud PostgreSQL -> Chronos-2, via Gateway.
    * Jamais de retour silencieux aux CSV statiques des Fog.
    */
-  public static async fetchFogForecast(fogId: FogId, totalPiles: number): Promise<TerritoryForecast> {
+  public static async fetchFogForecast(fogId: FogId, totalPiles: number, fogOnline: boolean = true): Promise<TerritoryForecast> {
     const unavailable = (reason: string, historyPoints = 0, history: number[] = [], ticks: number[] = []): TerritoryForecast => ({
       fogId,
       forecastBusyQ10: 0, forecastBusyQ50: 0, forecastBusyQ90: 0,
@@ -180,6 +180,8 @@ export class FogDataService {
       historyPoints, requiredHistoryPoints: 12, reason, history, ticks,
       source: 'occupancy_history/orchestrator_settled',
     });
+    // Pas de quantiles "temps reel" pour une zone dont la SQLite est inaccessible.
+    if (!fogOnline) return unavailable('fog_offline');
     try {
       const response = await fetch(`/api/v1/ml/forecast/${fogId}`, {
         signal: AbortSignal.timeout(325000),
@@ -247,7 +249,7 @@ export class FogDataService {
     };
 
     const forecastResults = await Promise.all(
-      fogs.map((id) => this.fetchFogForecast(id, capacities[id].total_piles))
+      fogs.map((id) => this.fetchFogForecast(id, capacities[id].total_piles, capacities[id].isOnline))
     );
 
     const forecasts: Record<FogId, TerritoryForecast> = {

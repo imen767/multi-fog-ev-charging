@@ -45,7 +45,7 @@ export const UserDashboard: React.FC<Props> = ({ stations, stationDataLive, capa
   }, []);
 
   const reserve = async () => {
-    if (requestInFlight.current || (booking && ['PENDING','UNKNOWN','CONFIRMED'].includes(booking.status))) return;
+    if (!capacities[fogId]?.isOnline || requestInFlight.current || (booking && ['PENDING','UNKNOWN','CONFIRMED'].includes(booking.status))) return;
     if (!window.confirm(`Réserver une borne ${connector === 'ALL' ? 'AC ou DC' : connector === 'AC_SLOW' ? 'AC' : 'DC'} (au moins ${minPowerKw || 7} kW) chez ${names[fogId]} ? Cette action modifie réellement SQLite.`)) return;
     const requestId = crypto.randomUUID();
     requestInFlight.current = true;
@@ -93,6 +93,7 @@ export const UserDashboard: React.FC<Props> = ({ stations, stationDataLive, capa
 
   const forecast = forecasts[fogId];
   const capacity = capacities[fogId];
+  const fogOnline = capacity?.isOnline === true;
   const stationAvailable = stationDataLive[fogId];
   const preferences = useMemo<UserPreferences>(() => ({
     vehicleType: connector, minPowerKw, maxDistanceKm, selectedFog: fogId, onlyAvailable: true,
@@ -216,8 +217,9 @@ export const UserDashboard: React.FC<Props> = ({ stations, stationDataLive, capa
           </label>
           <div className="text-sm text-slate-600">Connecteur demandé : <strong>{connector === 'AC_SLOW' ? 'AC' : connector === 'DC_FAST' ? 'DC' : 'AC ou DC'}</strong> · puissance minimale : <strong>{minPowerKw || 7} kW</strong></div>
         </div>
+        {!fogOnline && <p role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{names[fogId]} est injoignable : aucune nouvelle réservation depuis ce Fog. Choisis un Fog en ligne ou attends le retour du réseau. Une demande CONFIRMED existante doit être vérifiée avant une nouvelle tentative.</p>}
         <button type="button" onClick={() => void reserve()}
-          disabled={bookingBusy || !stationAvailable || !vehicleId.trim() || Boolean(booking && ['PENDING','UNKNOWN','CONFIRMED'].includes(booking.status)) || Boolean(bookingError && !booking)}
+          disabled={bookingBusy || !fogOnline || !stationAvailable || !vehicleId.trim() || Boolean(booking && ['PENDING','UNKNOWN','CONFIRMED'].includes(booking.status)) || Boolean(bookingError && !booking)}
           className="rounded-xl bg-cyan-700 text-white px-4 py-2.5 font-bold disabled:opacity-40">
           {bookingBusy ? 'Traitement…' : 'Réserver une borne compatible'}
         </button>
@@ -228,7 +230,8 @@ export const UserDashboard: React.FC<Props> = ({ stations, stationDataLive, capa
           <p>Demande : <code>{booking.request_id}</code> {booking.hold_id && <>· réservation : <code>{booking.hold_id}</code></>}</p>
           {booking.pile_ids.length > 0 && <p>Borne attribuée : {booking.pile_ids.join(', ')}</p>}
           {booking.status === 'UNKNOWN' && <p className="text-amber-900">Statut incertain : ne soumets pas une deuxième réservation avant réconciliation.</p>}
-          {booking.status === 'UNAVAILABLE' && <p>Aucune borne compatible disponible, même après consultation des voisins.</p>}
+          {booking.status === 'UNAVAILABLE' && <p>Aucune borne compatible proposée par les Fog consultés.</p>}
+          {booking.status === 'NETWORK_UNAVAILABLE' && <p className="text-amber-900">Aucune réservation créée : au moins un Fog voisin n’a pas pu être interrogé. La disponibilité globale est inconnue. Une nouvelle demande ne sera pertinente qu’après le retour du réseau.</p>}
           {booking.status === 'CONFIRMED' && <p className="text-emerald-800">Réservation confirmée ; recharge non démarrée. Elle bloque la borne jusqu'à annulation ou activation par le système.</p>}
           <div className="flex gap-3 flex-wrap">
             <button type="button" onClick={() => void lookup()} disabled={bookingBusy} className="px-3 py-1.5 border rounded-lg font-semibold">Actualiser le statut</button>

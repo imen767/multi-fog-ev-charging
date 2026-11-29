@@ -153,6 +153,11 @@ def send_help_request_to_peers(request):
         cooperation_status = "HOLD_GRANTED"
     elif ranked_proposals:
         cooperation_status = "ALL_HOLDS_FAILED"
+    elif errors and not responses:
+        cooperation_status = "PEERS_UNREACHABLE"
+    elif errors:
+        # Les réponses reçues ne suffisent pas à exclure une borne chez un Fog inaccessible.
+        cooperation_status = "PARTIAL_NETWORK_UNAVAILABLE"
     else:
         cooperation_status = "NO_PROPOSALS"
 

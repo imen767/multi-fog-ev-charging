@@ -49,9 +49,12 @@ export const AdminDashboard: React.FC<Props> = ({ capacities, refreshData }) => 
       if (busy) return;
       try {
         const next = await FogDataService.getSimulatorStatus();
-        if (mounted) setStatus(next);
+        if (mounted) { setStatus(next); setError(null); }
       } catch (cause) {
-        if (mounted) setError(`Simulateur principal indisponible : ${String(cause)}`);
+        if (mounted) {
+          setStatus(null); // Ne pas montrer un tick ancien comme etant confirme.
+          setError(`Simulateur principal indisponible : ${String(cause)}`);
+        }
       }
     };
     if (!busy) void update();
@@ -63,12 +66,17 @@ export const AdminDashboard: React.FC<Props> = ({ capacities, refreshData }) => 
     try {
       await fetchStatus();
       setError(null);
+    } catch (cause) {
+      setStatus(null);
+      setError(`Vérification impossible : ${String(cause)}`);
+    } finally {
+      // Meme en mode degrade, les Fog restes accessibles doivent etre actualises.
       refreshData();
-    } catch (cause) { setError(`Vérification impossible : ${String(cause)}`); }
+    }
   };
 
   const run = async (kind: 'inject' | 'step') => {
-    if (busy || !status || error || status.history_pending_tick != null || status.is_running) return;
+    if (busy || !status || error || status.history_pending_tick != null || status.is_running || FOGS.some(id => !capacities[id]?.isOnline)) return;
     const durationLabel = durationChoice === 'individual' ? 'durées individuelles de 1 à 4 ticks' : `durée fixe de ${durationChoice} tick(s) par voiture`;
     const description = kind === 'inject' ? `${arrivals} voiture(s) chez ${label(selectedFog)} (${durationLabel}), puis avancer d'un tick` : 'un tick sans nouvelle arrivée';
     if (!window.confirm(`Exécuter ${description} sur les trois Fog PRINCIPAUX ? Cette action modifie les SQLite et l'historique.`)) return;
@@ -88,7 +96,8 @@ export const AdminDashboard: React.FC<Props> = ({ capacities, refreshData }) => 
   // Capacity responses from /api/v1/piles/capacity include an explicit isOnline flag.
   // Orchestrator snapshots do not necessarily expose it; do not label healthy Fog as offline.
   const effectiveCapacities = capacities;
-  const canRun = status != null && !busy && !error && status.history_pending_tick == null && !status.is_running;
+  const offlineFogs = FOGS.filter(id => !capacities[id]?.isOnline);
+  const canRun = status != null && offlineFogs.length === 0 && !busy && !error && status.history_pending_tick == null && !status.is_running;
   const lastRound = status?.last_round;
   const stats = status?.historical_stats;
 
@@ -105,11 +114,19 @@ export const AdminDashboard: React.FC<Props> = ({ capacities, refreshData }) => 
           <div><h3 className="font-bold text-lg flex items-center gap-2"><Server className="w-5 h-5 text-indigo-700"/>État des trois Fog principaux</h3><p className="text-xs text-slate-500 mt-1">Capacités lues via les API Fog ; ne pas confondre avec le laboratoire isolé.</p></div>
           <button type="button" onClick={() => void refresh()} disabled={busy} className="inline-flex items-center gap-2 px-3 py-2 border rounded-xl text-sm font-semibold hover:bg-slate-50 disabled:opacity-50"><RefreshCw className="w-4 h-4"/>Actualiser</button>
         </div>
+        {offlineFogs.length > 0 && (
+          <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            <strong>Réseau dégradé : {3 - offlineFogs.length}/3 Fog joignables.</strong>{' '}
+            Inaccessibles : {offlineFogs.map(label).join(', ')}. Les données de ces Fog ne sont pas remplacées par des valeurs fictives.
+            Les réservations chez les Fog encore joignables restent possibles, mais les ticks globaux sont bloqués
+            jusqu’au retour et à la vérification des trois Fog.
+          </div>
+        )}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           {FOGS.map(id => {
             const cap = effectiveCapacities[id];
             return <div key={id} className="rounded-xl p-4 border border-slate-200 bg-slate-50">
-              <div className="flex justify-between items-center gap-2"><strong>{label(id)}</strong><span className={`text-xs font-semibold ${cap?.isOnline ? 'text-emerald-700' : 'text-amber-700'}`}>{cap?.isOnline ? 'API accessible' : 'Non confirmé'}</span></div>
+              <div className="flex justify-between items-center gap-2"><strong>{label(id)}</strong><span className={`text-xs font-semibold ${cap?.isOnline ? 'text-emerald-700' : 'text-amber-700'}`}>{cap?.isOnline ? 'API accessible' : 'Hors ligne / injoignable'}</span></div>
               <div className="text-2xl font-black text-slate-900 mt-3">{cap?.isOnline ? format(cap.available_piles) : '—'}</div><p className="text-xs text-slate-500">libres / {cap?.isOnline ? format(cap.total_piles) : '—'} bornes</p>
               <p className="text-xs text-slate-600 mt-2">Occupées : {cap?.isOnline ? format(cap.occupied_piles) : '—'}</p>
             </div>;
@@ -140,9 +157,10 @@ export const AdminDashboard: React.FC<Props> = ({ capacities, refreshData }) => 
         <div className="flex items-center gap-2"><Activity className="w-5 h-5 text-indigo-700"/><h3 className="font-bold text-lg">Simulation principale · 3 Fog</h3></div>
         <p className="text-sm text-slate-600">Les commandes ci-dessous exécutent de vrais rounds sur les SQLite principales et historisent les résultats dans PostgreSQL. À utiliser uniquement pour les tests administrateur.</p>
         <div className="flex flex-wrap items-center gap-3">
-          <span className="bg-slate-100 rounded-xl px-3 py-2 text-sm font-bold">Tick actuel : {status?.tick ?? '—'}</span>
+          <span className="bg-slate-100 rounded-xl px-3 py-2 text-sm font-bold">Tick confirmé : {status?.tick ?? '— (non vérifiable)'} </span>
           <span className="text-xs text-slate-500">Mode manuel · pas de reset de la simulation principale</span>
         </div>
+        {offlineFogs.length > 0 && <p role="status" className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-sm text-amber-900">Simulation suspendue : impossible de garantir PREPARE/SETTLE sur les trois Fog. Ne pas rejouer un tick après un échec réseau sans réconciliation.</p>}
         {status?.history_pending_tick != null && <div role="alert" className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 text-sm text-amber-900">Historique PostgreSQL en attente pour le tick {status.history_pending_tick}. Pas de nouveau tick avant réconciliation.</div>}
         {error && <div role="alert" className="bg-rose-50 border border-rose-200 rounded-xl px-4 py-3 text-sm text-rose-900 flex gap-2"><AlertTriangle className="w-5 h-5 shrink-0"/><p>{error} Utilise « Actualiser » seulement après vérification de l'état.</p></div>}
         <div className="flex flex-wrap gap-3 items-end">

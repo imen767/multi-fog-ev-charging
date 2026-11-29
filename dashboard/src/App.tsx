@@ -62,7 +62,7 @@ export const App: React.FC = () => {
       </header>
       <div className="bg-white border-b border-slate-100">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
-          <span><span className="inline-block w-2 h-2 rounded-full bg-emerald-500 mr-2"/>Fog joignables : <strong>{systemStatus.activeFogs.length} / {FOGS.length}</strong></span>
+          <span><span className={`inline-block w-2 h-2 rounded-full mr-2 ${systemStatus.activeFogs.length === FOGS.length ? 'bg-emerald-500' : 'bg-amber-500'}`}/>Fog joignables : <strong>{systemStatus.activeFogs.length} / {FOGS.length}</strong>{systemStatus.activeFogs.length < FOGS.length && <span className="ml-2 text-amber-800 font-semibold">· réseau dégradé</span>}</span>
           <span>Chronos-2 : <strong>{systemStatus.chronosLive ? 'Prévision disponible' : 'Indisponible / historique insuffisant'}</strong></span>
           <span>Actualisé : {systemStatus.lastUpdated}</span>
         </div>

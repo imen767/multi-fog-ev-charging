@@ -126,8 +126,16 @@ def book(request) -> dict:
         hold_id = peer_hold.get('hold_id')
         pile_ids = peer_hold.get('pile_ids') or []
         if not destination or not hold_id:
-            return _save(request.request_id, status='UNAVAILABLE', destination_fog=None,
-                         hold_id=None, pile_ids=[], trace=trace)
+            # Aucune reservation n'a ete creee. Distinguer panne reseau et manque
+            # confirme de bornes; ne jamais deduire la disponibilite d'un Fog muet.
+            peer_status = peer_result.get('status')
+            network_unavailable = peer_status in ('PEERS_UNREACHABLE', 'PARTIAL_NETWORK_UNAVAILABLE')
+            if network_unavailable:
+                trace.append({'stage': 'NETWORK_UNAVAILABLE', 'from_fog': FOG_ID,
+                              'to_fog': None, 'result': 'PEER_CONNECTIVITY_FAILURE'})
+            return _save(request.request_id,
+                         status='NETWORK_UNAVAILABLE' if network_unavailable else 'UNAVAILABLE',
+                         destination_fog=None, hold_id=None, pile_ids=[], trace=trace)
 
         url = FOG_URLS.get(destination)
         if not url or destination == FOG_ID:

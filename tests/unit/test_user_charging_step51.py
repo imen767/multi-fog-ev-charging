@@ -113,3 +113,27 @@ def test_remote_timeout_stays_unknown(configured_db, monkeypatch):
     assert result['status'] == 'UNKNOWN'
     assert result['destination_fog'] == 'fog-c'
     assert svc.book(booking('booking-0005', 'DC', 120))['status'] == 'UNKNOWN'
+
+
+def test_network_outage_is_not_falsely_reported_as_no_capacity(configured_db, monkeypatch):
+    monkeypatch.setattr(svc, 'send_help_request_to_peers', lambda req: {
+        'status': 'PEERS_UNREACHABLE', 'hold': None, 'selected_proposal': None,
+        'trace': [{'stage': 'PEER_ERROR', 'from_fog': 'fog-a', 'to_fog': 'fog-b', 'result': 'ERROR'}],
+    })
+    result = svc.book(booking('booking-offline', 'AC', 120))
+    assert result['status'] == 'NETWORK_UNAVAILABLE'
+    assert result['destination_fog'] is None
+    assert result['hold_id'] is None
+    assert 'NETWORK_UNAVAILABLE' in [event['stage'] for event in result['trace']]
+    assert svc.book(booking('booking-offline', 'AC', 120))['status'] == 'NETWORK_UNAVAILABLE'
+
+
+def test_partial_network_outage_makes_no_claim_about_missing_peer(configured_db, monkeypatch):
+    monkeypatch.setattr(svc, 'send_help_request_to_peers', lambda req: {
+        'status': 'PARTIAL_NETWORK_UNAVAILABLE', 'hold': None, 'selected_proposal': None,
+        'trace': [{'stage':'DECLINED', 'result':'DECLINED'},
+                  {'stage':'PEER_ERROR', 'result':'ERROR'}],
+    })
+    result = svc.book(booking('booking-offline-partial', 'AC', 120))
+    assert result['status'] == 'NETWORK_UNAVAILABLE'
+    assert result['hold_id'] is None
