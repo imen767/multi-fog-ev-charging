@@ -24,6 +24,28 @@ const FOG_CONFIG: Record<FogId, { port: number; proxyPrefix: string; totalPilesF
   'fog-c': { port: 8003, proxyPrefix: '/fog-c', totalPilesFallback: 8652 },
 };
 
+export type ChargingStatus = 'PENDING' | 'CONFIRMED' | 'UNAVAILABLE' | 'UNKNOWN' | 'CANCELLED';
+export interface ChargingEvent {
+  stage: string;
+  from_fog?: string | null;
+  to_fog?: string | null;
+  result: string;
+  hold_id?: string;
+}
+export interface ChargingBooking {
+  request_id: string;
+  vehicle_id: string;
+  origin_fog: FogId;
+  destination_fog: FogId | null;
+  connector_type: 'ALL' | 'AC' | 'DC';
+  required_power_kw: number;
+  status: ChargingStatus;
+  hold_id: string | null;
+  pile_ids: string[];
+  trace: ChargingEvent[];
+  created_at: string;
+}
+
 export interface MultiFogStatus {
   isLive: boolean;
   activeFogs: FogId[];
@@ -35,6 +57,48 @@ export class FogDataService {
   private static cachedStations: Station[] = staticStations as unknown as Station[];
   private static cachedTerritories: Record<FogId, TerritoryMeta> = staticTerritories as unknown as Record<FogId, TerritoryMeta>;
 
+  // All writes go through the selected origin Fog. No cloud booking decision.
+  private static async chargingCall(fog: FogId, suffix: string, options?: RequestInit): Promise<ChargingBooking> {
+    const res = await fetch(`${FOG_CONFIG[fog].proxyPrefix}/api/v1/charging-requests${suffix}`, {
+      signal: AbortSignal.timeout(20000), ...options,
+    });
+    if (!res.ok) throw new Error(`Fog ${fog} : HTTP ${res.status} — ${(await res.text()).slice(0, 150)}`);
+    return await res.json() as ChargingBooking;
+  }
+
+  public static createChargingBooking(
+    fog: FogId, request: { request_id: string; vehicle_id: string; connector_type: 'ALL' | 'AC' | 'DC'; required_power_kw: number },
+  ): Promise<ChargingBooking> {
+    return this.chargingCall(fog, '', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(request),
+    });
+  }
+
+  public static findChargingBooking(fog: FogId, requestId: string): Promise<ChargingBooking> {
+    return this.chargingCall(fog, `/${encodeURIComponent(requestId)}`);
+  }
+
+  public static cancelChargingBooking(fog: FogId, requestId: string): Promise<ChargingBooking> {
+    return this.chargingCall(fog, `/${encodeURIComponent(requestId)}/cancel`, { method: 'POST' });
+  }
+
+  public static async getRecentBookings(): Promise<{ records: ChargingBooking[]; unavailableFogs: FogId[] }> {
+    const fogs: FogId[] = ['fog-a','fog-b','fog-c'];
+    const results = await Promise.allSettled(fogs.map(async fog => {
+      const res = await fetch(`${FOG_CONFIG[fog].proxyPrefix}/api/v1/charging-requests/recent?limit=12`, {
+        signal: AbortSignal.timeout(5000),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return ((await res.json()) as { requests: ChargingBooking[] }).requests;
+    }));
+    const unavailableFogs = fogs.filter((_, i) => results[i].status === 'rejected');
+    if (unavailableFogs.length === fogs.length) throw new Error('Aucun journal Fog accessible');
+    return {
+      records: results.flatMap(result => result.status === 'fulfilled' ? result.value : [])
+        .sort((a,b) => b.created_at.localeCompare(a.created_at)).slice(0,20),
+      unavailableFogs,
+    };
+  }
   /**
    * Load full station list
    */
@@ -255,11 +319,13 @@ export class FogDataService {
   public static async setSimulatorScenario(_scenario: SimulatorScenario): Promise<SimulatorStatus> {
     throw new Error('Scénarios en cours de raccordement aux véritables arrivées.');
   }
-  public static injectSimulatorTraffic(fogId: FogId, count: number): Promise<SimulatorStatus> {
+  public static injectSimulatorTraffic(fogId: FogId, count: number, durationTicks: number | null = null): Promise<SimulatorStatus> {
+    // Si duration_ticks est absent, le gateway attribue une durée individuelle de 1 à 4 ticks.
+    // S'il est fourni, il est validé côté FastAPI et appliqué à chaque voiture injectée.
     return this.simulatorCall('/api/v1/simulator/inject', {
       method: 'POST',
       headers: { 'X-Requested-With': 'XMLHttpRequest', 'Content-Type': 'application/json' },
-      body: JSON.stringify({ fog_id: fogId, count }),
+      body: JSON.stringify({ fog_id: fogId, count, ...(durationTicks === null ? {} : { duration_ticks: durationTicks }) }),
     });
   }
   public static onSimulatorUpdate(_listener: (status: SimulatorStatus) => void): () => void {
